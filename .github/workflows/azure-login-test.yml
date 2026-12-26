@@ -1,0 +1,32 @@
+# Session 0 check: GitHub logs in to Azure through OIDC (no stored secret),
+# can read its own resource group, and cannot read anything else.
+name: azure-login-test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  login:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # request the OIDC token that Azure exchanges for an access token
+      contents: read
+    steps:
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Can read its own resource group
+        run: az group show -n rg-express-aks -o table
+
+      - name: Cannot read the state resource group (least privilege)
+        run: |
+          if az group show -n rg-tfstate -o none 2>/dev/null; then
+            echo "::error::The pipeline can read rg-tfstate. Its roles are wider than intended."
+            exit 1
+          else
+            echo "As expected: no access to rg-tfstate."
+          fi

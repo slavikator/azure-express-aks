@@ -1,0 +1,17 @@
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfvars
+*.tfvars.json
+tfplan
+
+crash.log
+crash.*.log
+
+node_modules/
+kubeconfig
+
+.env
+
+.DS_Store
+

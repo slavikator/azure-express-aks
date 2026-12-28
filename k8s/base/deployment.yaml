@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: express-app
+  namespace: express-app
+  labels:
+    app.kubernetes.io/name: express-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: express-app
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: express-app
+    spec:
+      containers:
+        - name: express-app
+          image: express-app:dev
+          ports:
+            - containerPort: 3000
+              name: http
+          env:
+            - name: APP_VERSION
+              value: "dev"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 10

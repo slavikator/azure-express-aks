@@ -1,0 +1,108 @@
+name: "Infra"
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [apply, destroy]
+
+concurrency:
+  group: infra-dev
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    defaults:
+      run:
+        working-directory: infra
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      ARM_USE_OIDC: true
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      TF_VAR_acr_name: ${{ vars.ACR_NAME }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.16.4
+
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      - name: Terraform Plan
+        run: terraform plan ${{ inputs.action == 'destroy' && '-destroy' || '' }} -out=tfplan -input=false -no-color
+
+      - name: Terraform Show
+        run: |
+          {
+            echo "### Plan: ${{ inputs.action }}"
+            echo '```'
+            terraform show -no-color tfplan
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Encrypt Plan
+        env:
+          PLAN_KEY: ${{ secrets.PLAN_KEY }}
+        run: gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase "$PLAN_KEY" -o tfplan.gpg tfplan
+
+      - name: Upload Plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-infra
+          path: infra/tfplan.gpg
+          retention-days: 1
+          if-no-files-found: error
+
+  apply:
+    needs: plan
+    defaults:
+      run:
+        working-directory: infra
+    runs-on: ubuntu-24.04
+    environment: dev
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      ARM_USE_OIDC: true
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.16.4
+
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      - name: Download Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-infra
+          path: infra
+
+      - name: Decrypt Plan
+        env:
+          PLAN_KEY: ${{ secrets.PLAN_KEY }}
+        run: gpg --batch --yes --decrypt --passphrase "$PLAN_KEY" -o tfplan tfplan.gpg
+
+      - name: Terraform Apply
+        run: terraform apply -input=false tfplan

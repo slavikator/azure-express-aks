@@ -126,7 +126,7 @@ resource "azapi_resource" "ns_express_app" {
       labels = { "app.kubernetes.io/name" = "express-app" }
       defaultResourceQuota = {
         cpuRequest    = "500m"
-        cpuLimit      = "2"
+        cpuLimit      = "2000m"
         memoryRequest = "512Mi"
         memoryLimit   = "1Gi"
       }

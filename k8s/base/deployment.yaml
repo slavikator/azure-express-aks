@@ -40,3 +40,7 @@ spec:
               path: /livez
               port: http
             periodSeconds: 10
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5

@@ -29,12 +29,13 @@ jobs:
       ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       TF_VAR_acr_name: ${{ vars.ACR_NAME }}
+      TF_VAR_deploy_principal_id: ${{ vars.DEPLOY_PRINCIPAL_ID }}
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.16.4
 
@@ -59,7 +60,7 @@ jobs:
         run: gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase "$PLAN_KEY" -o tfplan.gpg tfplan
 
       - name: Upload Plan
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tfplan-infra
           path: infra/tfplan.gpg
@@ -83,10 +84,10 @@ jobs:
       ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.16.4
 
@@ -94,7 +95,7 @@ jobs:
         run: terraform init -input=false
 
       - name: Download Plan
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: tfplan-infra
           path: infra

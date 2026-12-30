@@ -1,0 +1,78 @@
+name: "Deploy"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+on:
+  push:
+    branches:
+      - main
+    paths: ["app/**", "k8s/**", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: deploy
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      IMAGE: ${{ vars.ACR_NAME }}.azurecr.io/express-app:${{ github.sha }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Azure login (deploy identity, OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_DEPLOY_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Log in to the registry
+        run: az acr login -n "${{ vars.ACR_NAME }}"
+
+      - name: Build and push the image
+        run: |
+          docker build --build-arg APP_VERSION="${{ github.sha }}" -t "$IMAGE" app
+          docker push "$IMAGE"
+
+      - name: Install kubelogin
+        uses: Azure/use-kubelogin@v1
+        with:
+          kubelogin-version: v0.2.23
+
+      - name: Connect to the cluster
+        run: |
+          az aks get-credentials -g rg-express-aks -n aks-express-dev
+          kubelogin convert-kubeconfig -l azurecli
+
+      - name: Point the manifests at the new image
+        working-directory: k8s/base
+        run: kustomize edit set image express-app="$IMAGE"
+
+      - name: Deploy and wait
+        run: |
+          kubectl apply -k k8s/base
+          kubectl rollout status deployment/express-app -n express-app --timeout=180s
+
+      - name: Deploy identity cannot create namespaces (least privilege)
+        run: |
+          if kubectl auth can-i create namespaces; then
+            echo "::error::The deploy identity can create namespaces. Its rights are wider than intended."
+            exit 1
+          fi
+          echo "As expected: no rights to create namespaces."
+
+      - name: Deploy identity cannot read kube-system (least privilege)
+        run: |
+          if kubectl auth can-i get pods -n kube-system; then
+            echo "::error::The deploy identity can read kube-system. Its rights are wider than intended."
+            exit 1
+          fi
+          echo "As expected: no access to kube-system."

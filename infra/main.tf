@@ -1,9 +1,8 @@
 terraform {
   required_version = ">= 1.16.0"
   required_providers {
-    azurerm = {
-      source = "hashicorp/azurerm", version = "~> 5.16"
-    }
+    azurerm = { source = "hashicorp/azurerm", version = "~> 5.16" }
+    azapi   = { source = "azure/azapi", version = "~> 2.14" }
   }
   backend "azurerm" {
     resource_group_name  = "rg-tfstate"
@@ -20,14 +19,22 @@ provider "azurerm" {
 }
 
 variable "acr_name" { type = string }
+
 variable "node_count" {
   type    = number
   default = 1
 }
 
+variable "deploy_principal_id" {
+  type        = string
+  description = "Object ID of the github-deploy-aks service principal"
+}
+
 data "azurerm_resource_group" "aks" {
   name = "rg-express-aks"
 }
+
+data "azurerm_client_config" "current" {}
 
 resource "azurerm_container_registry" "acr" {
   #checkov:skip=CKV_AZURE_163:Image scanning needs Defender for Containers, a paid plan; not worth it for a lab
@@ -46,7 +53,6 @@ resource "azurerm_container_registry" "acr" {
 }
 
 resource "azurerm_kubernetes_cluster" "aks" {
-  #checkov:skip=CKV_AZURE_141:Planned for session 3: Entra ID sign-in with Azure RBAC, then local accounts off
   #checkov:skip=CKV_AZURE_170:Paid SKU adds an uptime SLA (about $73/month); not needed for a lab
   #checkov:skip=CKV_AZURE_4:Log Analytics is billed per GB ingested; not worth it for a lab
   #checkov:skip=CKV_AZURE_232:A separate system pool would need a second node and double the VM cost
@@ -64,6 +70,12 @@ resource "azurerm_kubernetes_cluster" "aks" {
   sku_tier                  = "Free"
   kubernetes_version        = "1.36"
   workload_identity_enabled = true
+  local_account_disabled    = true
+
+  azure_active_directory_role_based_access_control {
+    azure_rbac_enabled = true
+    tenant_id          = data.azurerm_client_config.current.tenant_id
+  }
   automatic_upgrade_channel = "patch"
   node_os_upgrade_channel   = "NodeImage"
 
@@ -102,3 +114,37 @@ resource "azurerm_role_assignment" "acr_pull" {
   principal_id                     = azurerm_kubernetes_cluster.aks.kubelet_identity[0].object_id
   skip_service_principal_aad_check = true
 }
+
+resource "azapi_resource" "ns_express_app" {
+  type      = "Microsoft.ContainerService/managedClusters/managedNamespaces@2026-05-01"
+  name      = "express-app"
+  parent_id = azurerm_kubernetes_cluster.aks.id
+  location  = data.azurerm_resource_group.aks.location
+
+  body = {
+    properties = {
+      labels = { "app.kubernetes.io/name" = "express-app" }
+      defaultResourceQuota = {
+        cpuRequest    = "500m"
+        cpuLimit      = "2"
+        memoryRequest = "512Mi"
+        memoryLimit   = "1Gi"
+      }
+      defaultNetworkPolicy = {
+        ingress = "AllowAll"
+        egress  = "AllowAll"
+      }
+      adoptionPolicy = "Never"
+      deletePolicy   = "Delete"
+    }
+  }
+}
+
+resource "azurerm_role_assignment" "deploy_writer" {
+  scope                = "${azurerm_kubernetes_cluster.aks.id}/namespaces/express-app"
+  role_definition_name = "Azure Kubernetes Service RBAC Writer"
+  principal_id         = var.deploy_principal_id
+  principal_type       = "ServicePrincipal"
+  depends_on           = [azapi_resource.ns_express_app]
+}
+

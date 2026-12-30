@@ -29,6 +29,8 @@ data "azurerm_resource_group" "aks" {
   name = "rg-express-aks"
 }
 
+data "azurerm_client_config" "current" {}
+
 resource "azurerm_container_registry" "acr" {
   #checkov:skip=CKV_AZURE_163:Image scanning needs Defender for Containers, a paid plan; not worth it for a lab
   #checkov:skip=CKV_AZURE_164:Signed/trusted images need the Premium SKU; Basic is enough for a lab
@@ -46,7 +48,6 @@ resource "azurerm_container_registry" "acr" {
 }
 
 resource "azurerm_kubernetes_cluster" "aks" {
-  #checkov:skip=CKV_AZURE_141:Planned for session 3: Entra ID sign-in with Azure RBAC, then local accounts off
   #checkov:skip=CKV_AZURE_170:Paid SKU adds an uptime SLA (about $73/month); not needed for a lab
   #checkov:skip=CKV_AZURE_4:Log Analytics is billed per GB ingested; not worth it for a lab
   #checkov:skip=CKV_AZURE_232:A separate system pool would need a second node and double the VM cost
@@ -64,6 +65,12 @@ resource "azurerm_kubernetes_cluster" "aks" {
   sku_tier                  = "Free"
   kubernetes_version        = "1.36"
   workload_identity_enabled = true
+  local_account_disabled    = true
+
+  azure_active_directory_role_based_access_control {
+    azure_rbac_enabled = true
+    tenant_id          = data.azurerm_client_config.current.tenant_id
+  }
   automatic_upgrade_channel = "patch"
   node_os_upgrade_channel   = "NodeImage"
 

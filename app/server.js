@@ -9,7 +9,7 @@ let ready = true;
 app.get("/", (req, res) => {
   res.json({
     status: "success",
-    message: "Hello from Express!",
+    message: "Hello from AKS!",
     version: VERSION,
     pod: os.hostname(),
   });

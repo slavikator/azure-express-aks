@@ -1,9 +1,8 @@
 terraform {
   required_version = ">= 1.16.0"
   required_providers {
-    azurerm = {
-      source = "hashicorp/azurerm", version = "~> 5.16"
-    }
+    azurerm = { source = "hashicorp/azurerm", version = "~> 5.16" }
+    azapi   = { source = "azure/azapi", version = "~> 2.14" }
   }
   backend "azurerm" {
     resource_group_name  = "rg-tfstate"
@@ -20,9 +19,15 @@ provider "azurerm" {
 }
 
 variable "acr_name" { type = string }
+
 variable "node_count" {
   type    = number
   default = 1
+}
+
+variable "deploy_principal_id" {
+  type        = string
+  description = "Object ID of the github-deploy-aks service principal"
 }
 
 data "azurerm_resource_group" "aks" {
@@ -109,3 +114,37 @@ resource "azurerm_role_assignment" "acr_pull" {
   principal_id                     = azurerm_kubernetes_cluster.aks.kubelet_identity[0].object_id
   skip_service_principal_aad_check = true
 }
+
+resource "azapi_resource" "ns_express_app" {
+  type      = "Microsoft.ContainerService/managedClusters/managedNamespaces@2026-05-01"
+  name      = "express-app"
+  parent_id = azurerm_kubernetes_cluster.aks.id
+  location  = data.azurerm_resource_group.aks.location
+
+  body = {
+    properties = {
+      labels = { "app.kubernetes.io/name" = "express-app" }
+      defaultResourceQuota = {
+        cpuRequest    = "500m"
+        cpuLimit      = "2"
+        memoryRequest = "512Mi"
+        memoryLimit   = "1Gi"
+      }
+      defaultNetworkPolicy = {
+        ingress = "AllowAll"
+        egress  = "AllowAll"
+      }
+      adoptionPolicy = "Never"
+      deletePolicy   = "Delete"
+    }
+  }
+}
+
+resource "azurerm_role_assignment" "deploy_writer" {
+  scope                = "${azurerm_kubernetes_cluster.aks.id}/namespaces/express-app"
+  role_definition_name = "Azure Kubernetes Service RBAC Writer"
+  principal_id         = var.deploy_principal_id
+  principal_type       = "ServicePrincipal"
+  depends_on           = [azapi_resource.ns_express_app]
+}
+
